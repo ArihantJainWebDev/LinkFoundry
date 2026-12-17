@@ -69,9 +69,9 @@ The extension sends the URL. Cookie-protected downloads, blob links, POST-based 
 | **Probe** | Requests byte zero and checks the server’s range response, final URL, size, and strong ETag. |
 | **Download** | Splits a compatible file into up to four ranges. Workers stream bytes into separate files, using the selected adapters when available. |
 | **Recover** | After an interruption, checks the remote version again and requests the missing bytes. A changed version starts fresh. |
-| **Assemble** | Checks expected lengths, combines ranges in file order, and moves the completed result into place. An existing destination is protected. |
+| **Assemble** | Verifies every range, merges them in place inside the work folder, and moves the completed result into place. Each range is deleted as soon as it is appended, so assembly does not need a second copy of the file. An existing destination is protected. |
 
-Servers without validated byte ranges and a strong ETag use one stream and restart interrupted transfers from zero. Multi-part assembly can temporarily need roughly twice the file size in free space. Queue records are saved under `%LOCALAPPDATA%\PersonalDownloader\Queue` and contain the original URLs.
+Servers without validated byte ranges and a strong ETag use one stream and restart interrupted transfers from zero. Multi-part assembly pauses safely if interrupted and resumes from the already merged prefix. Queue records are saved under `%LOCALAPPDATA%\PersonalDownloader\Queue` and contain the original URLs.
 
 ## Development
 

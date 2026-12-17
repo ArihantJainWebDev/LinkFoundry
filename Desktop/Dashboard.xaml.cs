@@ -114,9 +114,9 @@ public partial class Dashboard : Window
             }
             if (job.State == "Downloading") job.State = "Queued";
             var row = new QueueRow(job);
-            long bytes = job.State == "Completed" && File.Exists(job.Destination) ? new FileInfo(job.Destination).Length :
-                Enumerable.Range(0, job.Parts).Where(i => File.Exists(job.Part(i))).Sum(i => new FileInfo(job.Part(i)).Length);
-            row.Update(new(bytes, job.Size, "", TransferRange.Restore(job)));
+            var restored = TransferRange.Restore(job);
+            long bytes = job.State == "Completed" && File.Exists(job.Destination) ? new FileInfo(job.Destination).Length : restored.Sum(r => r.Saved);
+            row.Update(new(bytes, job.Size, "", restored));
             rows.Add(row);
         }
         RefreshNetworks(this, new RoutedEventArgs());

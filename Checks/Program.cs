@@ -110,6 +110,34 @@ try
             Check(ranges.Any(r => r.Mode == mode && r.Start > 0 && r.Start % (data.Length / 3) != 0),
                 mode + " requests remaining bytes");
     }
+    // Simulate a pause after range A was merged and part of range B was appended in place.
+    {
+        string url = server.Urls.Single() + "/pause";
+        var job = new Download
+        {
+            Url = url, Destination = Path.Combine(root, "resume-assembly.bin"), State = "Paused",
+            ETag = "\"one\"", Resource = url, Size = data.Length, Parts = 3
+        };
+        Directory.CreateDirectory(job.WorkDirectory());
+        int width = data.Length / 3;
+        File.WriteAllBytes(job.Part(1), data.AsSpan(width, width).ToArray());
+        File.WriteAllBytes(job.Part(2), data.AsSpan(width * 2, data.Length - width * 2).ToArray());
+        using (var merged = File.Create(Path.Combine(job.WorkDirectory(), "assembled.tmp")))
+        {
+            merged.Write(data, 0, width);
+            merged.Write(data, width, 1000);
+        }
+        while (ranges.TryDequeue(out _)) { }
+        Check(TransferRange.Restore(job).Sum(r => r.Saved) == data.Length,
+            "restored progress counts ranges merged into the in-place file");
+        TransferRange[]? finalRanges = null;
+        await transfer.RunAsync(job, p => { finalRanges = p.Ranges ?? finalRanges; }, CancellationToken.None);
+        Check(File.ReadAllBytes(job.Destination).SequenceEqual(data) && !Directory.Exists(job.WorkDirectory()),
+            "interrupted in-place assembly resumes and discards a partial append");
+        Check(finalRanges != null && finalRanges.Sum(r => r.Assembled) == data.Length,
+            "resumed in-place assembly accounts for every range");
+        Check(ranges.All(r => r.End == 0), "resumed assembly reuses merged bytes without downloading them again");
+    }
     var collision = New("whole");
     try { await transfer.RunAsync(collision, _ => { }, default); throw new Exception("Overwrite allowed"); }
     catch (IOException) { Check(File.ReadAllBytes(collision.Destination).SequenceEqual(data), "existing destination protected"); }

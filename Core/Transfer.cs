@@ -43,8 +43,7 @@ public sealed class Transfer(QueueStore store)
         }
     }
 
-    static long Existing(Download job) => Enumerable.Range(0, job.Parts)
-        .Sum(i => File.Exists(job.Part(i)) ? new FileInfo(job.Part(i)).Length : 0L);
+    static long Existing(Download job) => PartAssembly.SavedBytes(job);
 
     static async Task<HttpResponseMessage> Send(HttpClient client, Download job, long? first, long? last,
         string? validator, CancellationToken token)
@@ -77,6 +76,7 @@ public sealed class Transfer(QueueStore store)
         job.Parts = parts;
         store.Save(job);
         foreach (string path in Directory.GetFiles(job.WorkDirectory(), "*.part")) File.Delete(path);
+        if (File.Exists(PartAssembly.PathFor(job))) File.Delete(PartAssembly.PathFor(job));
     }
 
     async Task Attempt(Download job, Action<TransferUpdate> report, int attempt, CancellationToken token)
@@ -100,6 +100,7 @@ public sealed class Transfer(QueueStore store)
         {
             int parts = (int)Math.Min(4, 1 + (size.Value - 1) / (4 * 1024 * 1024));
             Plan(job, tag.ToString(), probe.RequestMessage!.RequestUri!.AbsoluteUri, size, parts);
+            int merged = PartAssembly.MergedParts(job);
             var ranges = TransferRange.Restore(job, i => RouteName(attempt == 0 ? i : 0));
             long received = ranges.Sum(r => r.Saved);
             report(new(received, size, "Downloading", ranges));
@@ -110,6 +111,7 @@ public sealed class Transfer(QueueStore store)
             {
                 try
                 {
+                    if (i < merged) return;
                     long width = size.Value / job.Parts;
                     long start = width * i;
                     long end = i == job.Parts - 1 ? size.Value - 1 : start + width - 1;
@@ -141,28 +143,12 @@ public sealed class Transfer(QueueStore store)
             catch when (useWhole && !token.IsCancellationRequested) { }
             if (!useWhole)
             {
-                report(new(size.Value, size, "Finishing", ranges));
-                string combined = Path.Combine(job.WorkDirectory(), "assembled.tmp");
-                string ready = job.Part(0);
                 if (job.Parts > 1)
                 {
-                    using var output = File.Create(combined);
-                    byte[] buffer = new byte[BufferSize];
-                    for (int i = 0; i < job.Parts; i++)
-                    {
-                        report(new(size.Value, size, $"Assembling range {(char)('A' + i)}", ranges));
-                        using var input = File.OpenRead(job.Part(i));
-                        int count;
-                        while ((count = await input.ReadAsync(buffer, token)) > 0)
-                        {
-                            await output.WriteAsync(buffer.AsMemory(0, count), token);
-                            ranges[i].Merge(count);
-                        }
-                    }
-                    output.Flush(true);
-                    ready = combined;
+                    if (File.Exists(job.Destination)) throw new IOException("A file already exists at this destination.");
+                    await Assemble(job, ranges, report, token);
                 }
-                Finish(job, ready);
+                else Finish(job, job.Part(0));
                 return;
             }
         }
@@ -187,6 +173,67 @@ public sealed class Transfer(QueueStore store)
                 report(new(ranges[0].Saved, job.Size, activity, ranges));
             }, token);
         Finish(job, job.Part(0));
+    }
+
+    async Task Assemble(Download job, TransferRange[] ranges, Action<TransferUpdate> report, CancellationToken token)
+    {
+        long size = job.Size ?? throw new InvalidDataException("Expected a known file size.");
+        string combined = PartAssembly.PathFor(job);
+        int merged = PartAssembly.MergedParts(job);
+        long prefix = 0;
+        for (int i = 0; i < merged; i++) prefix += PartAssembly.PartLength(job, i);
+        if (merged == 0)
+        {
+            // A leftover shorter than range A cannot be a valid prefix.
+            if (File.Exists(combined)) File.Delete(combined);
+            string first = job.Part(0);
+            if (!File.Exists(first) || new FileInfo(first).Length != PartAssembly.PartLength(job, 0))
+                throw new InvalidDataException("Range A is incomplete.");
+            File.Move(first, combined);
+            merged = 1;
+            prefix = PartAssembly.PartLength(job, 0);
+        }
+
+        report(new(size, size, "Finishing", ranges));
+        using (var output = new FileStream(combined, FileMode.Open, FileAccess.Write, FileShare.Read))
+        {
+            if (output.Length > size) throw new InvalidDataException("The assembled file exceeds the expected size.");
+            if (output.Length < prefix) throw new InvalidDataException("The assembled file is shorter than its completed ranges.");
+            // Discard a partial append left by an interruption; that range is still intact in its own file.
+            if (output.Length > prefix) output.SetLength(prefix);
+            output.Position = prefix;
+            for (int i = 0; i < merged; i++)
+            {
+                ranges[i].Merge(PartAssembly.PartLength(job, i));
+                if (File.Exists(job.Part(i))) File.Delete(job.Part(i));
+            }
+            byte[] buffer = new byte[BufferSize];
+            for (int i = merged; i < job.Parts; i++)
+            {
+                long expected = PartAssembly.PartLength(job, i);
+                string part = job.Part(i);
+                if (!File.Exists(part) || new FileInfo(part).Length != expected)
+                    throw new InvalidDataException($"Range {(char)('A' + i)} is incomplete.");
+                report(new(size, size, $"Assembling range {(char)('A' + i)}", ranges));
+                using (var input = File.OpenRead(part))
+                {
+                    int count;
+                    while ((count = await input.ReadAsync(buffer, token)) > 0)
+                    {
+                        await output.WriteAsync(buffer.AsMemory(0, count), token);
+                        ranges[i].Merge(count);
+                    }
+                }
+                output.Flush(true);
+                if (output.Length != prefix + expected)
+                    throw new InvalidDataException("A range changed length while being assembled.");
+                prefix += expected;
+                File.Delete(part);
+            }
+            output.Flush(true);
+        }
+        if (new FileInfo(combined).Length != size) throw new InvalidDataException("The assembled file is incomplete.");
+        Finish(job, combined);
     }
 
     static async Task Copy(HttpResponseMessage response, FileStream output, long? expected, Action<int> advance, CancellationToken token)
