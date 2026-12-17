@@ -14,15 +14,16 @@ LinkFoundry started with a practical problem: losing a connection halfway throug
 
 ## Get LinkFoundry
 
-**Platform:** Windows 10 or 11. The Windows x64 ZIP requires the **.NET 10 Desktop Runtime (x64)**. [Get the Desktop Runtime from Microsoft](https://dotnet.microsoft.com/en-us/download/dotnet/10.0).
+**Platform:** Windows 10 or 11 (x64). The release EXE is self-contained; no separate .NET runtime install is needed.
 
-### Run the Windows ZIP
+### Run the Windows app
 
-1. Download the [Windows x64 ZIP](https://github.com/ArihantJainWebDev/LinkFoundry/releases/download/v1.0.0/LinkFoundry-Windows-x64.zip) from the [v1.0.0 release](https://github.com/ArihantJainWebDev/LinkFoundry/releases/tag/v1.0.0).
-2. Right-click the ZIP and select **Extract All**.
-3. Open the extracted folder and double-click **LinkFoundry.exe**.
+1. Download [LinkFoundry.exe](https://github.com/ArihantJainWebDev/LinkFoundry/releases/download/v1.0.1/LinkFoundry.exe) from the [v1.0.1 release](https://github.com/ArihantJainWebDev/LinkFoundry/releases/tag/v1.0.1).
+2. Double-click **LinkFoundry.exe** and start downloading. No extraction or runtime install is required.
 
-**Release status:** Version 1.0. See [LICENSE](LICENSE) for the MIT license.
+If you want the browser extension and installer files too, download [LinkFoundry-Windows-x64.zip](https://github.com/ArihantJainWebDev/LinkFoundry/releases/download/v1.0.1/LinkFoundry-Windows-x64.zip), extract it, and run `LinkFoundry.exe` from that folder.
+
+**Release status:** Version 1.0.1. See [LICENSE](LICENSE) for the MIT license.
 
 The GitHub build is unsigned. Windows SmartScreen may show an unrecognized publisher warning when it first runs.
 
@@ -36,7 +37,7 @@ cd LinkFoundry
 dotnet run --project Desktop/PersonalDownloader.Desktop.csproj
 ```
 
-To create your own Windows ZIP from the checkout, run `.\Publish.ps1`. Find the generated archive in `release\`.
+To create release binaries from the checkout, run `.\Publish.ps1`. Find the standalone `LinkFoundry.exe` and the `LinkFoundry-Windows-x64.zip` bundle in `release\`.
 
 ## Your first download
 
@@ -55,7 +56,7 @@ Wi-Fi and USB tethering have been tested together on a physical laptop. A simult
 
 ### Send links from Chrome or Edge
 
-1. Close the app and run `.\Install.ps1` from the extracted bundle or source checkout. It installs for your Windows account and registers the browser handoff.
+1. Download the Windows ZIP, extract it, close the app, and run `.\Install.ps1` from the extracted bundle or source checkout. It installs for your Windows account and registers the browser handoff.
 2. Open Chrome or Edge’s extension manager, enable **Developer mode**, and choose **Load unpacked**.
 3. Select the **Browser** folder printed by the installer.
 4. Right-click a direct file link and select **Send link to LinkFoundry**, then choose a destination in the app.
